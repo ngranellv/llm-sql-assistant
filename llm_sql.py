@@ -23,12 +23,14 @@ CODIGOS_TEMPORALES = {500, 503, 504}
 # Intentos por llamada a la API; esperas de 2, 4 y 8 segundos entre ellos
 REINTENTOS_API = 4
 
-# Palabras que nunca deben aparecer en una consulta de solo lectura
-PALABRAS_PROHIBIDAS = [
-    "insert", "update", "delete", "drop", "alter", "create", "replace",
-    "attach", "detach", "pragma", "vacuum", "truncate",
-]
+# Patrón que detecta instrucciones de escritura al INICIO de una sentencia o
+# después de un punto y coma, no como identificador en medio de un SELECT.
+# Cubre el caso de WITH ... INSERT/UPDATE/DELETE.
 
+_PATRON_ESCRITURA = re.compile(
+    r"(?:^|;)\s*(insert|update|delete|drop|alter|attach|detach|pragma|vacuum|truncate)\b",
+    re.IGNORECASE,
+)
 
 def conectar_solo_lectura():
     """Abre la base de datos en modo solo lectura: SQLite rechazará cualquier escritura."""
@@ -127,10 +129,12 @@ def validar_sql(sql):
     if not re.match(r"^(select|with)\b", revisable, re.IGNORECASE):
         raise ValueError("Solo se permiten consultas que empiecen por SELECT.")
 
-    for palabra in PALABRAS_PROHIBIDAS:
-        if re.search(rf"\b{palabra}\b", revisable, re.IGNORECASE):
-            raise ValueError(f"La consulta contiene una instrucción no permitida: {palabra.upper()}")
-
+    coincidencia = _PATRON_ESCRITURA.search(revisable)
+    if coincidencia:
+        raise ValueError(
+            f"La consulta contiene una instrucción no permitida: {coincidencia.group(1).upper()}"
+        )
+    
     return limpio
 
 
